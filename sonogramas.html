@@ -22,6 +22,7 @@
   .btn.primary:hover { background: var(--blue-dark); }
   
   #status { color: var(--muted); font-size: 13px; margin-left: auto; font-weight: 600; }
+  .file-picker { position: fixed; width: 1px; height: 1px; opacity: 0; left: -9999px; top: auto; }
   
   /* Zona del Canvas */
   main { flex: 0 0 clamp(340px, 58dvh, 680px); position: relative; overflow: hidden; background: #fff; touch-action: none; cursor: crosshair; }
@@ -67,7 +68,7 @@
   <h1>Galician Birder</h1>
   <button class="btn primary" id="openBtn">Abrir audio…</button>
   <!-- Sin accept: Safari/iOS puede dejar en gris MP3, M4A o WAV válidos si Archivos no comunica su MIME correctamente. -->
-  <input type="file" id="file" hidden>
+  <input type="file" id="file" class="file-picker">
   <span id="status">Sin audio</span>
 </header>
 
@@ -652,6 +653,7 @@ const state = {
 let worker = null;
 let audioUrl = null;
 let renderQueued = false;
+let loadSequence = 0;
 
 // Inicializar Web Worker (Nota: En archivos locales file:// algunos navegadores lo bloquean. Requiere servidor local ej. Live Server o Python http.server)
 function initWorker() {
@@ -672,17 +674,16 @@ openBtn.addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', async (e) => {
   const file = e.target.files[0];
   if (!file) return;
+  const loadId = ++loadSequence;
   // Permite seleccionar de nuevo el mismo archivo, algo frecuente en Android.
   fileInput.value = '';
 
   loadingEl.style.display = 'block';
   loadingEl.textContent = 'Leyendo y decodificando audio…';
   statusEl.textContent = file.name;
-  openBtn.disabled = true;
   if (file.type.startsWith('video/') || /\.(mov|m4v)$/i.test(file.name)) {
     loadingEl.textContent = 'Este archivo es un vídeo. Selecciona el audio en MP3, M4A/AAC o WAV.';
     statusEl.textContent = 'Selecciona un archivo de audio';
-    openBtn.disabled = false;
     return;
   }
   
@@ -694,6 +695,7 @@ fileInput.addEventListener('change', async (e) => {
       audioCtx.decodeAudioData(arrayBuffer),
       new Promise((_, reject) => setTimeout(() => reject(new Error('Tiempo de decodificación agotado')), 30000))
     ]);
+    if (loadId !== loadSequence) return;
     
     state.audioBuffer = buffer;
     state.duration = buffer.duration;
@@ -716,13 +718,12 @@ fileInput.addEventListener('change', async (e) => {
     
   } catch (err) {
     console.error(err);
-    console.error(err);
+    if (loadId !== loadSequence) return;
     loadingEl.textContent = 'No se pudo abrir este audio.';
     statusEl.textContent = 'Audio no compatible';
     alert('No se pudo procesar el audio. Prueba con MP3, M4A/AAC o WAV.');
   } finally {
     audioCtx.close();
-    openBtn.disabled = false;
   }
 });
 
@@ -1309,8 +1310,4 @@ $('exportBtn').addEventListener('click', async () => {
       await navigator.share({files: [imageFile], title: 'Sonograma'});
     } else if (location.protocol === 'file:') {
       // Algunos visores de HTML móvil bloquean blob:. La imagen embebida permite
-      // guardarla con una pulsación larga sin navegar a una URL bloqueada.
-      showImagePreview(out);
-    } else {
-      const url = URL.createObjectURL(blob);
- 
+      // guardarla con una
