@@ -92,7 +92,7 @@
 <div id="audioExport" hidden role="dialog" aria-modal="true" aria-labelledby="audioExportTitle">
   <div class="preview-card">
     <h2 id="audioExportTitle">MP3 preparado</h2>
-    <p>En iPhone, pulsa “Compartir o guardar MP3” y elige WhatsApp, Guardar en Archivos o la app que prefieras.</p>
+    <p>Pulsa “Compartir o guardar MP3” y elige WhatsApp, Guardar en archivos o la app que prefieras.</p>
     <audio id="exportedAudio" controls style="width:100%;"></audio>
     <div style="display:flex; gap:10px; margin-top:14px; justify-content:center; flex-wrap:wrap;">
       <button class="btn primary" id="sharePreparedAudio">Compartir o guardar MP3</button>
@@ -246,7 +246,9 @@
   self.onmessage = function(e) {
     const { id, channelData, sampleRate, fftSize, overlap, windowType } = e.data;
     const N = fftSize;
-    const hop = Math.max(1, Math.floor(N * (1 - overlap)));
+    const baseHop = Math.max(1, Math.floor(N * (1 - overlap)));
+    // Mantiene todo el audio, limitando las columnas para no agotar memoria en móviles.
+    const hop = Math.max(baseHop, Math.ceil(Math.max(0, channelData.length - N) / 3999));
     // También permite audios muy cortos: la última ventana se rellena con ceros.
     const numFrames = Math.max(1, Math.floor((channelData.length - 1) / hop) + 1);
     const numBins = N / 2;
@@ -677,12 +679,21 @@ fileInput.addEventListener('change', async (e) => {
   loadingEl.textContent = 'Leyendo y decodificando audio…';
   statusEl.textContent = file.name;
   openBtn.disabled = true;
+  if (file.type.startsWith('video/') || /\.(mov|m4v)$/i.test(file.name)) {
+    loadingEl.textContent = 'Este archivo es un vídeo. Selecciona el audio en MP3, M4A/AAC o WAV.';
+    statusEl.textContent = 'Selecciona un archivo de audio';
+    openBtn.disabled = false;
+    return;
+  }
   
   const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   try {
     if (audioCtx.state === 'suspended') await audioCtx.resume();
     const arrayBuffer = await file.arrayBuffer();
-    const buffer = await audioCtx.decodeAudioData(arrayBuffer);
+    const buffer = await Promise.race([
+      audioCtx.decodeAudioData(arrayBuffer),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Tiempo de decodificación agotado')), 30000))
+    ]);
     
     state.audioBuffer = buffer;
     state.duration = buffer.duration;
@@ -708,7 +719,7 @@ fileInput.addEventListener('change', async (e) => {
     console.error(err);
     loadingEl.textContent = 'No se pudo abrir este audio.';
     statusEl.textContent = 'Audio no compatible';
-    alert('No se pudo procesar el audio. En iPhone usa AAC/M4A, MP3 o WAV; en Android, MP3, M4A o WAV.');
+    alert('No se pudo procesar el audio. Prueba con MP3, M4A/AAC o WAV.');
   } finally {
     audioCtx.close();
     openBtn.disabled = false;
@@ -739,7 +750,8 @@ function extractChannelData(buffer, mode) {
 // Se ejecuta sólo entonces y conserva la aplicación funcional.
 function calculateSpectrogram(channelData) {
   const N = state.fftSize;
-  const hop = Math.max(1, Math.floor(N * (1 - state.overlap)));
+  const baseHop = Math.max(1, Math.floor(N * (1 - state.overlap)));
+  const hop = Math.max(baseHop, Math.ceil(Math.max(0, channelData.length - N) / 3999));
   const nFrames = Math.max(1, Math.floor((channelData.length - 1) / hop) + 1);
   const nBins = N / 2;
   const win = new Float32Array(N), re = new Float32Array(N), im = new Float32Array(N);
@@ -1301,18 +1313,4 @@ $('exportBtn').addEventListener('click', async () => {
       showImagePreview(out);
     } else {
       const url = URL.createObjectURL(blob);
-      const link = document.createElement('a'); link.href = url; link.download = filename;
-      document.body.appendChild(link); link.click(); link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
-    }
-  } catch (err) {
-    if (err && err.name !== 'AbortError') { console.error(err); alert('No se pudo exportar la imagen.'); }
-  } finally {
-    button.disabled = false; button.textContent = 'Descargar PNG';
-  }
-});
-
-window.addEventListener('pagehide', () => { if (audioUrl) URL.revokeObjectURL(audioUrl); if (preparedAudioExport) URL.revokeObjectURL(preparedAudioExport.url); if (worker) worker.terminate(); });
-</script>
-</body>
-</html>
+ 
