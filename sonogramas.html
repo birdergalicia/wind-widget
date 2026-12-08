@@ -689,8 +689,11 @@ fileInput.addEventListener('change', async (e) => {
   
   const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   try {
-    if (audioCtx.state === 'suspended') await audioCtx.resume();
+    // decodeAudioData funciona con el contexto suspendido. En iOS, esperar a
+    // resume() después del selector puede quedar bloqueado aunque el audio sea válido.
+    loadingEl.textContent = 'Leyendo archivo…';
     const arrayBuffer = await file.arrayBuffer();
+    loadingEl.textContent = 'Decodificando audio…';
     const buffer = await Promise.race([
       audioCtx.decodeAudioData(arrayBuffer),
       new Promise((_, reject) => setTimeout(() => reject(new Error('Tiempo de decodificación agotado')), 30000))
