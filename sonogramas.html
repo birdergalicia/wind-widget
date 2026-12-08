@@ -49,6 +49,8 @@
   audio { width: 100%; height: 36px; outline: none; }
   #imagePreview[hidden] { display: none; }
   #imagePreview { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 18px; background: rgba(15,23,42,.86); }
+  #audioExport[hidden] { display: none; }
+  #audioExport { position: fixed; inset: 0; z-index: 51; display: flex; align-items: center; justify-content: center; padding: 18px; background: rgba(15,23,42,.86); }
   .preview-card { width: min(100%, 680px); max-height: 100%; overflow: auto; background: #fff; border-radius: 10px; padding: 16px; text-align: center; }
   .preview-card h2 { margin: 0 0 6px; font-size: 17px; }
   .preview-card p { margin: 0 0 12px; color: var(--muted); }
@@ -83,6 +85,19 @@
     <p>Mantén pulsada la imagen para guardarla o compartirla.</p>
     <img id="savedImage" alt="Sonograma exportado">
     <button class="btn primary" id="closeImagePreview" style="margin-top:14px;">Cerrar</button>
+  </div>
+</div>
+
+<div id="audioExport" hidden role="dialog" aria-modal="true" aria-labelledby="audioExportTitle">
+  <div class="preview-card">
+    <h2 id="audioExportTitle">MP3 preparado</h2>
+    <p>En iPhone, pulsa “Compartir o guardar MP3” y elige WhatsApp, Guardar en Archivos o la app que prefieras.</p>
+    <audio id="exportedAudio" controls style="width:100%;"></audio>
+    <div style="display:flex; gap:10px; margin-top:14px; justify-content:center; flex-wrap:wrap;">
+      <button class="btn primary" id="sharePreparedAudio">Compartir o guardar MP3</button>
+      <a class="btn" id="savePreparedAudio" download>Guardar archivo</a>
+      <button class="btn" id="closeAudioExport">Cerrar</button>
+    </div>
   </div>
 </div>
 
@@ -1146,6 +1161,37 @@ $('closeImagePreview').addEventListener('click', () => {
   $('savedImage').removeAttribute('src');
 });
 
+let preparedAudioExport = null;
+function showAudioExport(blob, filename) {
+  if (preparedAudioExport) URL.revokeObjectURL(preparedAudioExport.url);
+  const file = new File([blob], filename, {type: 'audio/mpeg'});
+  const url = URL.createObjectURL(file);
+  preparedAudioExport = {file, url};
+  $('exportedAudio').src = url;
+  $('savePreparedAudio').href = url;
+  $('savePreparedAudio').download = filename;
+  const canShareFile = navigator.canShare && navigator.canShare({files: [file]});
+  $('sharePreparedAudio').hidden = !canShareFile;
+  $('audioExport').hidden = false;
+}
+
+$('sharePreparedAudio').addEventListener('click', async () => {
+  if (!preparedAudioExport) return;
+  try {
+    // Esta pulsación ocurre después de codificar: Safari la reconoce como gesto de usuario.
+    await navigator.share({files: [preparedAudioExport.file], title: 'Recorte de audio'});
+  } catch (err) {
+    if (err && err.name !== 'AbortError') { console.error(err); alert('No se pudo abrir el menú para compartir. Usa “Guardar archivo”.'); }
+  }
+});
+
+$('closeAudioExport').addEventListener('click', () => {
+  $('audioExport').hidden = true;
+  $('exportedAudio').pause(); $('exportedAudio').removeAttribute('src'); $('exportedAudio').load();
+  if (preparedAudioExport) URL.revokeObjectURL(preparedAudioExport.url);
+  preparedAudioExport = null;
+});
+
 function encodeTrimAsWav(buffer, startSeconds, endSeconds, gainDb) {
   const start = Math.max(0, Math.floor(startSeconds * buffer.sampleRate));
   const end = Math.min(buffer.length, Math.ceil(endSeconds * buffer.sampleRate));
@@ -1222,7 +1268,9 @@ async function exportTrim(format) {
   try {
     const start = Number($('trimStart').value), end = Number($('trimEnd').value);
     const blob = format === 'mp3' ? encodeTrimAsMp3(state.audioBuffer, start, end, Number($('audioGain').value)) : encodeTrimAsWav(state.audioBuffer, start, end, Number($('audioGain').value));
-    await downloadOrShare(blob, `recorte-${start.toFixed(1)}-${end.toFixed(1)}s.${format}`, 'Recorte de audio');
+    const filename = `recorte-${start.toFixed(1)}-${end.toFixed(1)}s.${format}`;
+    if (format === 'mp3') showAudioExport(blob, filename);
+    else await downloadOrShare(blob, filename, 'Recorte de audio');
   } catch (err) {
     if (err && err.name !== 'AbortError') { console.error(err); alert(`No se pudo crear el recorte ${format.toUpperCase()}.`); }
   } finally {
@@ -1263,7 +1311,7 @@ $('exportBtn').addEventListener('click', async () => {
   }
 });
 
-window.addEventListener('pagehide', () => { if (audioUrl) URL.revokeObjectURL(audioUrl); if (worker) worker.terminate(); });
+window.addEventListener('pagehide', () => { if (audioUrl) URL.revokeObjectURL(audioUrl); if (preparedAudioExport) URL.revokeObjectURL(preparedAudioExport.url); if (worker) worker.terminate(); });
 </script>
 </body>
 </html>
