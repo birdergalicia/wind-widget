@@ -67,6 +67,8 @@
 <header>
   <h1>Galician Birder</h1>
   <button class="btn primary" id="openBtn">Abrir audio…</button>
+  <button class="btn" id="recordBtn" type="button">Grabar audio</button>
+  <button class="btn primary" id="stopRecordBtn" type="button" hidden>Detener</button>
   <!-- Sin accept: Safari/iOS puede dejar en gris MP3, M4A o WAV válidos si Archivos no comunica su MIME correctamente. -->
   <input type="file" id="file" class="file-picker">
   <span id="status">Sin audio</span>
@@ -234,6 +236,13 @@
       </label>
       <label class="control">Marca de agua
         <input type="text" id="watermark" value="Galician Birder">
+      </label>
+      <label class="control">Calidad PNG
+        <select id="exportQuality">
+          <option value="1600">Estándar · 1600 px</option>
+          <option value="2560" selected>Alta · 2560 px</option>
+          <option value="3200">Máxima · 3200 px</option>
+        </select>
       </label>
       <div style="display:flex; align-items:flex-end;">
         <button class="btn primary" id="exportBtn" style="width:100%;">Descargar PNG</button>
@@ -1013,7 +1022,7 @@ r÷|ú
 const $ = id => document.getElementById(id);
 const canvas = $('cv'), ctx = canvas.getContext('2d');
 const statusEl = $('status'), loadingEl = $('loading'), audioPlayer = $('audioPlayer');
-const openBtn = $('openBtn'), fileInput = $('file');
+const openBtn = $('openBtn'), fileInput = $('file'), recordBtn = $('recordBtn'), stopRecordBtn = $('stopRecordBtn');
 
 // Estado Global Completo
 const state = {
@@ -1050,12 +1059,9 @@ initWorker();
 // Carga de Archivo
 openBtn.addEventListener('click', () => fileInput.click());
 
-fileInput.addEventListener('change', async (e) => {
-  const file = e.target.files[0];
+async function loadAudioFile(file) {
   if (!file) return;
   const loadId = ++loadSequence;
-  // Permite seleccionar de nuevo el mismo archivo, algo frecuente en Android.
-  fileInput.value = '';
 
   loadingEl.style.display = 'block';
   loadingEl.textContent = 'Leyendo y decodificando audio…';
@@ -1121,6 +1127,54 @@ fileInput.addEventListener('change', async (e) => {
   } finally {
     audioCtx.close();
   }
+}
+
+fileInput.addEventListener('change', e => {
+  const file = e.target.files[0];
+  // Permite seleccionar de nuevo el mismo archivo, algo frecuente en Android.
+  fileInput.value = '';
+  loadAudioFile(file);
+});
+
+let mediaRecorder = null;
+let recordingStream = null;
+let recordedChunks = [];
+function getRecordingMimeType() {
+  if (!window.MediaRecorder) return '';
+  return ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus']
+    .find(type => MediaRecorder.isTypeSupported(type)) || '';
+}
+
+recordBtn.addEventListener('click', async () => {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+    alert('La grabadora no está disponible en este navegador. Usa “Abrir audio…”.');
+    return;
+  }
+  try {
+    recordingStream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
+    const mimeType = getRecordingMimeType();
+    mediaRecorder = new MediaRecorder(recordingStream, mimeType ? {mimeType, audioBitsPerSecond: 128000} : undefined);
+    recordedChunks = [];
+    mediaRecorder.ondataavailable = event => { if (event.data.size) recordedChunks.push(event.data); };
+    mediaRecorder.onstop = () => {
+      recordingStream.getTracks().forEach(track => track.stop());
+      const type = mediaRecorder.mimeType || mimeType || 'audio/webm';
+      const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
+      const recording = new File([new Blob(recordedChunks, {type})], `grabacion-${new Date().toISOString().replace(/[:.]/g, '-')}.${ext}`, {type});
+      recordBtn.hidden = false; stopRecordBtn.hidden = true;
+      statusEl.textContent = 'Grabación terminada';
+      loadAudioFile(recording);
+    };
+    mediaRecorder.start();
+    recordBtn.hidden = true; stopRecordBtn.hidden = false;
+    statusEl.textContent = 'Grabando audio…';
+  } catch (err) {
+    console.error(err);
+    alert('No se pudo acceder al micrófono. Revisa el permiso del navegador.');
+  }
+});
+stopRecordBtn.addEventListener('click', () => {
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
 });
 
 function getMediaDuration(media) {
@@ -1723,7 +1777,7 @@ $('exportBtn').addEventListener('click', async () => {
   try {
     const ratio = $('exportFormat').value;
     const [rw, rh] = ratio.split(':').map(Number);
-    const W = 1600, H = Math.round(W * rh / rw);
+    const W = Number($('exportQuality').value), H = Math.round(W * rh / rw);
     const out = document.createElement('canvas'); out.width = W; out.height = H;
     drawScene(out.getContext('2d'), W, H, true);
     const blob = await canvasToBlob(out);
