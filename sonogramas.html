@@ -14,14 +14,16 @@
   body { margin: 0; background: var(--bg); color: var(--text); display: flex; flex-direction: column; min-height: 100dvh; overflow-x: hidden; font: 14px/1.4 system-ui, -apple-system, sans-serif; }
   
   /* Header */
-  header { display: flex; align-items: center; justify-content: space-between; padding: 10px 15px; background: var(--panel); border-bottom: 1px solid var(--line); box-shadow: 0 1px 4px rgba(0,0,0,0.05); z-index: 10; flex-wrap: wrap; gap: 10px;}
+  header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: start; gap: 10px; padding: 10px 15px; background: var(--panel); border-bottom: 1px solid var(--line); box-shadow: 0 1px 4px rgba(0,0,0,0.05); z-index: 10; }
   header h1 { font-size: 16px; margin: 0; font-weight: 700; color: var(--blue); }
+  .brand-status { min-width: 0; display: flex; flex-direction: column; gap: 4px; padding-top: 3px; }
+  .record-controls { display: flex; flex-direction: column; gap: 6px; }
   
   .btn { display: inline-flex; align-items: center; justify-content: center; padding: 8px 16px; border-radius: 6px; border: 1px solid var(--line); background: #f9f9f9; color: var(--text); cursor: pointer; font-size: 13.5px; font-weight: 600; font-family: inherit; transition: all 0.2s; }
   .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
   .btn.primary:hover { background: var(--blue-dark); }
   
-  #status { color: var(--muted); font-size: 13px; margin-left: auto; font-weight: 600; }
+  #status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; font-weight: 600; }
   .file-picker { position: fixed; width: 1px; height: 1px; opacity: 0; left: -9999px; top: auto; }
   
   /* Zona del Canvas */
@@ -65,13 +67,16 @@
 <body>
 
 <header>
-  <h1>Galician Birder</h1>
+  <div class="brand-status">
+    <h1>Galician Birder</h1>
+    <span id="status">Sin audio</span>
+  </div>
   <button class="btn primary" id="openBtn">Abrir audio…</button>
-  <button class="btn" id="recordBtn" type="button">Grabar audio</button>
-  <button class="btn primary" id="stopRecordBtn" type="button" hidden>Detener</button>
-  <!-- Sin accept: Safari/iOS puede dejar en gris MP3, M4A o WAV válidos si Archivos no comunica su MIME correctamente. -->
-  <input type="file" id="file" class="file-picker">
-  <span id="status">Sin audio</span>
+  <div class="record-controls">
+    <button class="btn" id="recordBtn" type="button">Grabar audio</button>
+    <button class="btn primary" id="stopRecordBtn" type="button" hidden>Detener</button>
+  </div>
+  <input type="file" id="file" class="file-picker" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac">
 </header>
 
 <main id="mainArea">
@@ -1056,7 +1061,8 @@ function initWorker() {
 }
 initWorker();
 
-// Carga de Archivo
+// Carga de Archivo. El filtro audio/* hace que Android muestre las apps que
+// manejan sonido (Música, Grabadora y Archivos/Audio), no Cámara ni Vídeo.
 openBtn.addEventListener('click', () => fileInput.click());
 
 async function loadAudioFile(file) {
